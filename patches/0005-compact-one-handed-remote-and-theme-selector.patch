@@ -1,0 +1,731 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Contributor <noreply@users.noreply.github.com>
+Date: Tue, 8 Dec 2026 00:35:15 +0530
+Subject: [PATCH] Add compact one-handed remote layout and inline theme
+ selector
+
+
+diff --git a/app/src/main/java/com/atharok/btremote/ui/screens/RemoteScreen.kt b/app/src/main/java/com/atharok/btremote/ui/screens/RemoteScreen.kt
+index b1cd4e6..bb8f751 100644
+--- a/app/src/main/java/com/atharok/btremote/ui/screens/RemoteScreen.kt
++++ b/app/src/main/java/com/atharok/btremote/ui/screens/RemoteScreen.kt
+@@ -61,6 +61,7 @@ import com.atharok.btremote.ui.views.keyboard.AdvancedKeyboard
+ import com.atharok.btremote.ui.views.keyboard.AdvancedKeyboardModalBottomSheet
+ import com.atharok.btremote.ui.views.keyboard.VirtualKeyboardModalBottomSheet
+ import com.atharok.btremote.ui.views.mouse.MousePadLayout
++import com.atharok.btremote.ui.views.remote.CompactRemoteView
+ import com.atharok.btremote.ui.views.remote.MinimalistRemoteView
+ import com.atharok.btremote.ui.views.remote.MoreButtonsDialog
+ import com.atharok.btremote.ui.views.remote.RemoteView
+@@ -90,6 +91,7 @@ fun RemoteScreen(
+ 
+     // Remote
+     var navigationToggle by rememberSaveable(remoteSettings.useMouseNavigationByDefault) { mutableStateOf(if(remoteSettings.useMouseNavigationByDefault) NavigationToggle.MOUSE else NavigationToggle.DIRECTION) }
++    var useCompactLayout: Boolean by rememberSaveable { mutableStateOf(true) }
+ 
+     // Keyboard
+     var isKeyboardVisible: Boolean by rememberSaveable { mutableStateOf(false) }
+@@ -111,12 +113,15 @@ fun RemoteScreen(
+     StatelessRemoteScreen(
+         deviceName = bluetoothDeviceHidConnectionState.deviceName,
+         isLandscapeMode = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE,
++        useCompactLayout = useCompactLayout && !(remoteSettings.useAdvancedKeyboard && remoteSettings.useAdvancedKeyboardIntegrated && isKeyboardVisible),
+         topBarActions = {
+             TopBarActions(
+                 navigateToSettings = navigateToSettings,
+                 disconnectDevice = {
+                     remoteViewModel.disconnectDevice()
+                 },
++                useCompactLayout = useCompactLayout,
++                onToggleCompactLayout = { useCompactLayout = !useCompactLayout },
+                 navigationToggle = navigationToggle,
+                 onNavigationToggleChanged = { navigationToggle = it },
+                 useAdvancedKeyboardIntegrated = remoteSettings.useAdvancedKeyboard && remoteSettings.useAdvancedKeyboardIntegrated,
+@@ -128,6 +133,17 @@ fun RemoteScreen(
+                 onHelpBottomSheetVisibleChanged = { isHelpBottomSheetVisible = it }
+             )
+         },
++        compactLayout = {
++            CompactRemoteView(
++                remoteSettings = remoteSettings,
++                sendRemoteKeyReport = remoteViewModel.sendRemoteReport,
++                sendKeyboardKeyReport = remoteViewModel.sendKeyboardReport,
++                sendMouseKeyReport = remoteViewModel.sendMouseReport,
++                onToggleKeyboard = { isKeyboardVisible = !isKeyboardVisible },
++                onToggleOriginalLayout = { useCompactLayout = false },
++                onMoreButtonsVisibleChanged = { isMoreButtonsVisible = !isMoreButtonsVisible }
++            )
++        },
+         remoteLayout = {
+             RemoteLayout(
+                 useMinimalistRemote = remoteSettings.useMinimalistRemote,
+@@ -195,7 +211,9 @@ fun RemoteScreen(
+ private fun StatelessRemoteScreen(
+     deviceName: String,
+     isLandscapeMode: Boolean,
++    useCompactLayout: Boolean,
+     topBarActions: @Composable (RowScope.() -> Unit),
++    compactLayout: @Composable () -> Unit,
+     remoteLayout: @Composable () -> Unit,
+     navigationLayout: @Composable () -> Unit,
+     overlayView: @Composable () -> Unit,
+@@ -208,7 +226,15 @@ private fun StatelessRemoteScreen(
+         topBarActions = topBarActions
+     ) { innerPadding ->
+ 
+-        if(isLandscapeMode) {
++        if (useCompactLayout && !isLandscapeMode) {
++            Box(
++                modifier = Modifier
++                    .fillMaxSize()
++                    .padding(innerPadding)
++            ) {
++                compactLayout()
++            }
++        } else if(isLandscapeMode) {
+             RemoteLandscapeView(
+                 remoteLayout = remoteLayout,
+                 navigationLayout = navigationLayout,
+@@ -470,6 +496,8 @@ private fun KeyboardModalBottomSheet(
+ private fun TopBarActions(
+     navigateToSettings: () -> Unit,
+     disconnectDevice: () -> Unit,
++    useCompactLayout: Boolean,
++    onToggleCompactLayout: () -> Unit,
+     navigationToggle: NavigationToggle,
+     onNavigationToggleChanged: (NavigationToggle) -> Unit,
+     useAdvancedKeyboardIntegrated: Boolean,
+@@ -480,26 +508,34 @@ private fun TopBarActions(
+     isHelpBottomSheetVisible: Boolean,
+     onHelpBottomSheetVisibleChanged: (Boolean) -> Unit
+ ) {
+-    FadeAnimatedContent(targetState = navigationToggle) {
+-        when (it) {
+-            NavigationToggle.MOUSE -> {
+-                BasicIconButton(
+-                    onClick = {
+-                        onNavigationToggleChanged(NavigationToggle.DIRECTION)
+-                    },
+-                    icon = AppIcons.Controller,
+-                    contentDescription = stringResource(id = R.string.direction_arrows),
+-                )
+-            }
++    if (!useCompactLayout) {
++        BasicIconButton(
++            onClick = onToggleCompactLayout,
++            icon = AppIcons.RemoteControl,
++            contentDescription = stringResource(id = R.string.remote)
++        )
+ 
+-            NavigationToggle.DIRECTION -> {
+-                BasicIconButton(
+-                    onClick = {
+-                        onNavigationToggleChanged(NavigationToggle.MOUSE)
+-                    },
+-                    icon = AppIcons.Mouse,
+-                    contentDescription = stringResource(id = R.string.mouse),
+-                )
++        FadeAnimatedContent(targetState = navigationToggle) {
++            when (it) {
++                NavigationToggle.MOUSE -> {
++                    BasicIconButton(
++                        onClick = {
++                            onNavigationToggleChanged(NavigationToggle.DIRECTION)
++                        },
++                        icon = AppIcons.Controller,
++                        contentDescription = stringResource(id = R.string.direction_arrows),
++                    )
++                }
++
++                NavigationToggle.DIRECTION -> {
++                    BasicIconButton(
++                        onClick = {
++                            onNavigationToggleChanged(NavigationToggle.MOUSE)
++                        },
++                        icon = AppIcons.Mouse,
++                        contentDescription = stringResource(id = R.string.mouse),
++                    )
++                }
+             }
+         }
+     }
+diff --git a/app/src/main/java/com/atharok/btremote/ui/screens/SettingsScreen.kt b/app/src/main/java/com/atharok/btremote/ui/screens/SettingsScreen.kt
+index 0c364ec..a6fa423 100644
+--- a/app/src/main/java/com/atharok/btremote/ui/screens/SettingsScreen.kt
++++ b/app/src/main/java/com/atharok/btremote/ui/screens/SettingsScreen.kt
+@@ -24,6 +24,8 @@ import androidx.compose.material3.HorizontalDivider
+ import androidx.compose.material3.MaterialTheme
+ import androidx.compose.material3.MultiChoiceSegmentedButtonRow
+ import androidx.compose.material3.SegmentedButton
++import androidx.compose.material3.SegmentedButtonDefaults
++import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+ import androidx.compose.material3.Slider
+ import androidx.compose.material3.Switch
+ import androidx.compose.runtime.Composable
+@@ -112,13 +114,9 @@ fun SettingsScreen(
+                     )
+             )
+ 
+-            SettingsListDialog(
+-                title = R.string.theme,
+-                dialogMessage = null,
+-                value = appearanceSettings.theme,
+-                onValueChange = { settingsViewModel.changeTheme(it) },
+-                items = ThemeEntity.entries,
+-                convertValueToString = { context.getString(it.stringRes) },
++            SettingsThemeSelector(
++                theme = appearanceSettings.theme,
++                onThemeChange = { settingsViewModel.changeTheme(it) },
+                 modifier = Modifier
+                     .fillMaxWidth()
+                     .padding(
+@@ -552,6 +550,41 @@ fun SettingsScreen(
+ 
+ 
+ 
++@Composable
++private fun SettingsThemeSelector(
++    theme: ThemeEntity,
++    onThemeChange: (ThemeEntity) -> Unit,
++    modifier: Modifier = Modifier
++) {
++    Column(
++        modifier = modifier,
++        verticalArrangement = Arrangement.spacedBy(dimensionResource(id = R.dimen.padding_small))
++    ) {
++        TextNormal(
++            text = stringResource(id = R.string.theme),
++            modifier = Modifier.fillMaxWidth()
++        )
++
++        val themes = ThemeEntity.entries
++        SingleChoiceSegmentedButtonRow(
++            modifier = Modifier.fillMaxWidth()
++        ) {
++            themes.forEachIndexed { index, item ->
++                SegmentedButton(
++                    selected = theme == item,
++                    onClick = { onThemeChange(item) },
++                    shape = SegmentedButtonDefaults.itemShape(
++                        index = index,
++                        count = themes.size
++                    )
++                ) {
++                    TextNormal(text = stringResource(id = item.stringRes))
++                }
++            }
++        }
++    }
++}
++
+ @Composable
+ private fun SettingsRemoteNavigationSelector(
+     remoteNavigation: RemoteNavigationEntity,
+diff --git a/app/src/main/java/com/atharok/btremote/ui/views/remote/CompactRemoteView.kt b/app/src/main/java/com/atharok/btremote/ui/views/remote/CompactRemoteView.kt
+new file mode 100644
+index 0000000..a9bb87d
+--- /dev/null
++++ b/app/src/main/java/com/atharok/btremote/ui/views/remote/CompactRemoteView.kt
+@@ -0,0 +1,502 @@
++package com.atharok.btremote.ui.views.remote
++
++import androidx.compose.foundation.layout.Arrangement
++import androidx.compose.foundation.layout.Box
++import androidx.compose.foundation.layout.Column
++import androidx.compose.foundation.layout.Row
++import androidx.compose.foundation.layout.Spacer
++import androidx.compose.foundation.layout.aspectRatio
++import androidx.compose.foundation.layout.fillMaxHeight
++import androidx.compose.foundation.layout.fillMaxSize
++import androidx.compose.foundation.layout.fillMaxWidth
++import androidx.compose.foundation.layout.padding
++import androidx.compose.foundation.shape.CircleShape
++import androidx.compose.foundation.shape.RoundedCornerShape
++import androidx.compose.runtime.Composable
++import androidx.compose.runtime.getValue
++import androidx.compose.runtime.mutableStateOf
++import androidx.compose.runtime.remember
++import androidx.compose.runtime.setValue
++import androidx.compose.ui.Alignment
++import androidx.compose.ui.Modifier
++import androidx.compose.ui.graphics.Shape
++import androidx.compose.ui.res.dimensionResource
++import androidx.compose.ui.res.stringResource
++import androidx.compose.ui.text.font.FontWeight
++import androidx.compose.ui.text.style.TextAlign
++import androidx.compose.ui.unit.Dp
++import com.atharok.btremote.R
++import com.atharok.btremote.common.utils.AppIcons
++import com.atharok.btremote.common.utils.REMOTE_INPUT_NONE
++import com.atharok.btremote.common.utils.Ref
++import com.atharok.btremote.domain.entities.remoteInput.MouseAction
++import com.atharok.btremote.domain.entities.remoteInput.RemoteButtonProperties
++import com.atharok.btremote.domain.entities.settings.RemoteSettings
++import com.atharok.btremote.ui.components.AdaptiveText
++import com.atharok.btremote.ui.components.customButtons.IconSurfaceButton
++import com.atharok.btremote.ui.components.customButtons.RemoteIconSurfaceButton
++import com.atharok.btremote.ui.components.customButtons.SurfaceButton
++import com.atharok.btremote.ui.theme.surfaceElevationHigh
++import com.atharok.btremote.ui.views.mouse.MouseGyroscope
++import com.atharok.btremote.ui.views.mouse.MousePad
++
++/**
++ * Custom compact one-handed layout combining top media/channel controls,
++ * side volume column, wide left-side trackpad, right-side Home/Back + D-Pad + OK,
++ * and a clean bottom bar with Power, Keyboard toggle, Original-layout toggle,
++ * and an intentionally empty bottom-right corner.
++ */
++@Composable
++fun CompactRemoteView(
++    remoteSettings: RemoteSettings,
++    sendRemoteKeyReport: (ByteArray) -> Unit,
++    sendKeyboardKeyReport: (ByteArray) -> Unit,
++    sendMouseKeyReport: (MouseAction, Float, Float, Float) -> Unit,
++    onToggleKeyboard: () -> Unit,
++    onToggleOriginalLayout: () -> Unit,
++    onMoreButtonsVisibleChanged: () -> Unit,
++    modifier: Modifier = Modifier,
++    buttonShape: Shape = CircleShape
++) {
++    val padding: Dp = dimensionResource(id = R.dimen.padding_small)
++    var isTVChannelButtonsVisible by remember { mutableStateOf(false) }
++
++    val mouseAction: Ref<MouseAction> = remember { Ref(MouseAction.NONE) }
++    if (remoteSettings.useGyroscope) {
++        MouseGyroscope(
++            mouseSpeed = remoteSettings.mouseSpeed,
++            onMousePositionChange = { x: Float, y: Float ->
++                sendMouseKeyReport(mouseAction.value, x, y, 0f)
++            }
++        )
++    }
++
++    Column(
++        modifier = modifier
++            .fillMaxSize()
++            .padding(dimensionResource(id = R.dimen.padding_medium)),
++        verticalArrangement = Arrangement.spacedBy(padding)
++    ) {
++        // ---- Top Area: Media/Channel buttons (left) + Volume column (right) ----
++        Row(
++            modifier = Modifier
++                .fillMaxWidth()
++                .weight(0.32f),
++            horizontalArrangement = Arrangement.spacedBy(padding)
++        ) {
++            TopUtilityGrid(
++                sendRemoteKeyReport = sendRemoteKeyReport,
++                onTVChannelButtonsChanged = { isTVChannelButtonsVisible = !isTVChannelButtonsVisible },
++                onMoreButtonsVisibleChanged = onMoreButtonsVisibleChanged,
++                padding = padding,
++                buttonShape = buttonShape,
++                modifier = Modifier
++                    .weight(0.76f)
++                    .fillMaxHeight()
++            )
++
++            VolumeVerticalColumn(
++                sendRemoteKeyReport = sendRemoteKeyReport,
++                padding = padding,
++                buttonShape = buttonShape,
++                modifier = Modifier
++                    .weight(0.24f)
++                    .fillMaxHeight()
++            )
++        }
++
++        // ---- Middle Area: Wide Trackpad (left) + Home/Back/OK/D-Pad (right) ----
++        Row(
++            modifier = Modifier
++                .fillMaxWidth()
++                .weight(0.58f),
++            horizontalArrangement = Arrangement.spacedBy(padding)
++        ) {
++            MousePad(
++                mouseSpeed = remoteSettings.mouseSpeed,
++                scrollSpeed = remoteSettings.mouseScrollSpeed,
++                sendMouseAction = {
++                    mouseAction.value = it
++                    sendMouseKeyReport(mouseAction.value, 0f, 0f, 0f)
++                },
++                sendMousePosition = { x: Float, y: Float ->
++                    sendMouseKeyReport(mouseAction.value, x, y, 0f)
++                },
++                sendMouseScroll = { wheel: Float ->
++                    val mouseWheel = wheel * if (remoteSettings.shouldInvertMouseScrollingDirection) -1f else 1f
++                    sendMouseKeyReport(mouseAction.value, 0f, 0f, mouseWheel)
++                },
++                shape = RoundedCornerShape(dimensionResource(id = R.dimen.card_corner_radius)),
++                modifier = Modifier
++                    .weight(0.65f)
++                    .fillMaxHeight()
++                    .padding(padding)
++            )
++
++            CompactNavigationColumn(
++                useEnterForSelection = remoteSettings.useEnterForSelection,
++                sendRemoteKeyReport = sendRemoteKeyReport,
++                sendKeyboardKeyReport = sendKeyboardKeyReport,
++                padding = padding,
++                buttonShape = buttonShape,
++                modifier = Modifier
++                    .weight(0.35f)
++                    .fillMaxHeight()
++            )
++        }
++
++        // ---- Bottom Area: Power, Keyboard toggle, Original-layout toggle (same size as other buttons), empty bottom-right ----
++        Row(
++            modifier = Modifier
++                .fillMaxWidth()
++                .weight(0.10f),
++            horizontalArrangement = Arrangement.spacedBy(padding),
++            verticalAlignment = Alignment.CenterVertically
++        ) {
++            Row(
++                modifier = Modifier
++                    .weight(0.65f)
++                    .fillMaxHeight(),
++                horizontalArrangement = Arrangement.spacedBy(padding, Alignment.Start),
++                verticalAlignment = Alignment.CenterVertically
++            ) {
++                Box(
++                    modifier = Modifier.weight(1f).fillMaxHeight(),
++                    contentAlignment = Alignment.Center
++                ) {
++                    RemoteIconSurfaceButton(
++                        properties = RemoteButtonProperties.PowerButton,
++                        sendKeyReport = sendRemoteKeyReport,
++                        modifier = Modifier.fillMaxHeight(0.84f).aspectRatio(1f),
++                        shape = buttonShape
++                    )
++                }
++
++                Box(
++                    modifier = Modifier.weight(1f).fillMaxHeight(),
++                    contentAlignment = Alignment.Center
++                ) {
++                    IconSurfaceButton(
++                        image = AppIcons.Keyboard,
++                        contentDescription = stringResource(id = R.string.keyboard),
++                        touchDown = {},
++                        touchUp = onToggleKeyboard,
++                        modifier = Modifier.fillMaxHeight(0.84f).aspectRatio(1f),
++                        shape = buttonShape
++                    )
++                }
++
++                Box(
++                    modifier = Modifier.weight(1f).fillMaxHeight(),
++                    contentAlignment = Alignment.Center
++                ) {
++                    IconSurfaceButton(
++                        image = AppIcons.RemoteControl,
++                        contentDescription = stringResource(id = R.string.remote),
++                        touchDown = {},
++                        touchUp = onToggleOriginalLayout,
++                        modifier = Modifier.fillMaxHeight(0.84f).aspectRatio(1f),
++                        shape = buttonShape
++                    )
++                }
++            }
++
++            Spacer(
++                modifier = Modifier
++                    .weight(0.35f)
++                    .fillMaxHeight()
++            )
++        }
++    }
++
++    if (isTVChannelButtonsVisible) {
++        TVChannelDialog(
++            sendRemoteKeyReport = sendRemoteKeyReport,
++            sendKeyboardKeyReport = sendKeyboardKeyReport,
++            onDismissRequest = { isTVChannelButtonsVisible = false }
++        )
++    }
++}
++
++@Composable
++private fun TopUtilityGrid(
++    sendRemoteKeyReport: (ByteArray) -> Unit,
++    onTVChannelButtonsChanged: () -> Unit,
++    onMoreButtonsVisibleChanged: () -> Unit,
++    padding: Dp,
++    buttonShape: Shape,
++    modifier: Modifier = Modifier
++) {
++    Column(
++        modifier = modifier,
++        verticalArrangement = Arrangement.spacedBy(padding)
++    ) {
++        // Row 1: Rewind, Play/Pause, Forward
++        Row(
++            modifier = Modifier
++                .fillMaxWidth()
++                .weight(1f),
++            horizontalArrangement = Arrangement.spacedBy(padding)
++        ) {
++            RemoteIconSurfaceButton(
++                properties = RemoteButtonProperties.RewindButton,
++                sendKeyReport = sendRemoteKeyReport,
++                modifier = Modifier.weight(1f).fillMaxHeight().padding(padding),
++                shape = buttonShape
++            )
++            RemoteIconSurfaceButton(
++                properties = RemoteButtonProperties.PlayPauseButton,
++                sendKeyReport = sendRemoteKeyReport,
++                modifier = Modifier.weight(2f).fillMaxHeight().padding(padding),
++                shape = buttonShape
++            )
++            RemoteIconSurfaceButton(
++                properties = RemoteButtonProperties.ForwardButton,
++                sendKeyReport = sendRemoteKeyReport,
++                modifier = Modifier.weight(1f).fillMaxHeight().padding(padding),
++                shape = buttonShape
++            )
++        }
++
++        // Row 2: Previous Track, Next Track, Closed Captions, Menu
++        Row(
++            modifier = Modifier
++                .fillMaxWidth()
++                .weight(1f),
++            horizontalArrangement = Arrangement.spacedBy(padding)
++        ) {
++            RemoteIconSurfaceButton(
++                properties = RemoteButtonProperties.PreviousTrackButton,
++                sendKeyReport = sendRemoteKeyReport,
++                modifier = Modifier.weight(1f).fillMaxHeight().padding(padding),
++                shape = buttonShape
++            )
++            RemoteIconSurfaceButton(
++                properties = RemoteButtonProperties.NextTrackButton,
++                sendKeyReport = sendRemoteKeyReport,
++                modifier = Modifier.weight(1f).fillMaxHeight().padding(padding),
++                shape = buttonShape
++            )
++            RemoteIconSurfaceButton(
++                properties = RemoteButtonProperties.ClosedCaptionsButton,
++                sendKeyReport = sendRemoteKeyReport,
++                modifier = Modifier.weight(1f).fillMaxHeight().padding(padding),
++                shape = buttonShape
++            )
++            RemoteIconSurfaceButton(
++                properties = RemoteButtonProperties.MenuButton,
++                sendKeyReport = sendRemoteKeyReport,
++                modifier = Modifier.weight(1f).fillMaxHeight().padding(padding),
++                shape = buttonShape
++            )
++        }
++
++        // Row 3: CH+, CH-, TV Dialpad (123), More
++        Row(
++            modifier = Modifier
++                .fillMaxWidth()
++                .weight(1f),
++            horizontalArrangement = Arrangement.spacedBy(padding)
++        ) {
++            RemoteIconSurfaceButton(
++                properties = RemoteButtonProperties.ChannelUpButton,
++                sendKeyReport = sendRemoteKeyReport,
++                modifier = Modifier.weight(1f).fillMaxHeight().padding(padding),
++                shape = buttonShape
++            )
++            RemoteIconSurfaceButton(
++                properties = RemoteButtonProperties.ChannelDownButton,
++                sendKeyReport = sendRemoteKeyReport,
++                modifier = Modifier.weight(1f).fillMaxHeight().padding(padding),
++                shape = buttonShape
++            )
++            IconSurfaceButton(
++                image = AppIcons.TVChannel,
++                contentDescription = stringResource(id = R.string.tv),
++                touchDown = {},
++                touchUp = onTVChannelButtonsChanged,
++                modifier = Modifier.weight(1f).fillMaxHeight().padding(padding),
++                shape = buttonShape
++            )
++            IconSurfaceButton(
++                image = AppIcons.MoreHoriz,
++                contentDescription = stringResource(id = R.string.more_buttons),
++                touchDown = {},
++                touchUp = onMoreButtonsVisibleChanged,
++                modifier = Modifier.weight(1f).fillMaxHeight().padding(padding),
++                shape = buttonShape
++            )
++        }
++    }
++}
++
++@Composable
++private fun VolumeVerticalColumn(
++    sendRemoteKeyReport: (ByteArray) -> Unit,
++    padding: Dp,
++    buttonShape: Shape,
++    modifier: Modifier = Modifier
++) {
++    Column(
++        modifier = modifier,
++        verticalArrangement = Arrangement.spacedBy(padding)
++    ) {
++        RemoteIconSurfaceButton(
++            properties = RemoteButtonProperties.VolumeMuteButton,
++            sendKeyReport = sendRemoteKeyReport,
++            modifier = Modifier.fillMaxWidth().weight(1f).padding(padding),
++            shape = buttonShape
++        )
++        RemoteIconSurfaceButton(
++            properties = RemoteButtonProperties.VolumeUpButton,
++            sendKeyReport = sendRemoteKeyReport,
++            modifier = Modifier.fillMaxWidth().weight(1f).padding(padding),
++            shape = buttonShape
++        )
++        RemoteIconSurfaceButton(
++            properties = RemoteButtonProperties.VolumeDownButton,
++            sendKeyReport = sendRemoteKeyReport,
++            modifier = Modifier.fillMaxWidth().weight(1f).padding(padding),
++            shape = buttonShape
++        )
++    }
++}
++
++@Composable
++private fun CompactNavigationColumn(
++    useEnterForSelection: Boolean,
++    sendRemoteKeyReport: (ByteArray) -> Unit,
++    sendKeyboardKeyReport: (ByteArray) -> Unit,
++    padding: Dp,
++    buttonShape: Shape,
++    modifier: Modifier = Modifier
++) {
++    val okProperties = if (useEnterForSelection) {
++        RemoteButtonProperties.KeyboardEnterButton
++    } else {
++        RemoteButtonProperties.MenuPickButton
++    }
++    val okSend: (ByteArray) -> Unit = if (useEnterForSelection) {
++        sendKeyboardKeyReport
++    } else {
++        sendRemoteKeyReport
++    }
++
++    Column(
++        modifier = modifier,
++        verticalArrangement = Arrangement.spacedBy(padding / 2, Alignment.Top),
++        horizontalAlignment = Alignment.CenterHorizontally
++    ) {
++        // Row 1: Home and Back above Up button
++        Row(
++            modifier = Modifier.fillMaxWidth(),
++            horizontalArrangement = Arrangement.spacedBy(padding),
++            verticalAlignment = Alignment.CenterVertically
++        ) {
++            Box(
++                modifier = Modifier.weight(1f),
++                contentAlignment = Alignment.Center
++            ) {
++                RemoteIconSurfaceButton(
++                    properties = RemoteButtonProperties.HomeButton,
++                    sendKeyReport = sendRemoteKeyReport,
++                    modifier = Modifier.fillMaxWidth().aspectRatio(1f).padding(padding),
++                    shape = buttonShape
++                )
++            }
++            Box(
++                modifier = Modifier.weight(1f),
++                contentAlignment = Alignment.Center
++            ) {
++                RemoteIconSurfaceButton(
++                    properties = RemoteButtonProperties.BackButton,
++                    sendKeyReport = sendRemoteKeyReport,
++                    modifier = Modifier.fillMaxWidth().aspectRatio(1f).padding(padding),
++                    shape = buttonShape
++                )
++            }
++        }
++
++        // Row 2: OK (between Trackpad and Up) + Up
++        Row(
++            modifier = Modifier.fillMaxWidth(),
++            horizontalArrangement = Arrangement.spacedBy(padding),
++            verticalAlignment = Alignment.CenterVertically
++        ) {
++            Box(
++                modifier = Modifier.weight(1f),
++                contentAlignment = Alignment.Center
++            ) {
++                SurfaceButton(
++                    touchDown = { okSend(okProperties.input) },
++                    touchUp = { okSend(REMOTE_INPUT_NONE) },
++                    modifier = Modifier.fillMaxWidth().aspectRatio(1f).padding(padding),
++                    shape = buttonShape,
++                    elevation = surfaceElevationHigh()
++                ) {
++                    AdaptiveText(
++                        text = "OK",
++                        percent = 0.42f,
++                        modifier = Modifier.fillMaxSize(),
++                        fontWeight = FontWeight.SemiBold,
++                        textAlign = TextAlign.Center
++                    )
++                }
++            }
++            Box(
++                modifier = Modifier.weight(1f),
++                contentAlignment = Alignment.Center
++            ) {
++                RemoteIconSurfaceButton(
++                    properties = RemoteButtonProperties.MenuUpButton,
++                    sendKeyReport = sendRemoteKeyReport,
++                    modifier = Modifier.fillMaxWidth().aspectRatio(1f).padding(padding),
++                    shape = buttonShape
++                )
++            }
++        }
++
++        // Row 3: Left & Right
++        Row(
++            modifier = Modifier.fillMaxWidth(),
++            horizontalArrangement = Arrangement.spacedBy(padding),
++            verticalAlignment = Alignment.CenterVertically
++        ) {
++            Box(
++                modifier = Modifier.weight(1f),
++                contentAlignment = Alignment.Center
++            ) {
++                RemoteIconSurfaceButton(
++                    properties = RemoteButtonProperties.MenuLeftButton,
++                    sendKeyReport = sendRemoteKeyReport,
++                    modifier = Modifier.fillMaxWidth().aspectRatio(1f).padding(padding),
++                    shape = buttonShape
++                )
++            }
++            Box(
++                modifier = Modifier.weight(1f),
++                contentAlignment = Alignment.Center
++            ) {
++                RemoteIconSurfaceButton(
++                    properties = RemoteButtonProperties.MenuRightButton,
++                    sendKeyReport = sendRemoteKeyReport,
++                    modifier = Modifier.fillMaxWidth().aspectRatio(1f).padding(padding),
++                    shape = buttonShape
++                )
++            }
++        }
++
++        // Row 4: Down centered
++        Box(
++            modifier = Modifier.fillMaxWidth(),
++            contentAlignment = Alignment.Center
++        ) {
++            RemoteIconSurfaceButton(
++                properties = RemoteButtonProperties.MenuDownButton,
++                sendKeyReport = sendRemoteKeyReport,
++                modifier = Modifier.fillMaxWidth(0.485f).aspectRatio(1f).padding(padding),
++                shape = buttonShape
++            )
++        }
++    }
++}
