@@ -1,0 +1,84 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Contributor <noreply@users.noreply.github.com>
+Date: Mon, 7 Dec 2026 22:36:45 +0530
+Subject: [PATCH] Use standard 8-byte HID keyboard report and combo subclass
+
+---
+ .../btremote/common/injections/Modules.kt     |  2 +-
+ .../btremote/common/utils/Constants.kt        | 19 +++++++++++--------
+ .../data/bluetooth/BluetoothHidCore.kt        | 10 +++++++++-
+ 3 files changed, 21 insertions(+), 10 deletions(-)
+
+diff --git a/app/src/main/java/com/atharok/btremote/common/injections/Modules.kt b/app/src/main/java/com/atharok/btremote/common/injections/Modules.kt
+index 92ac541..0187047 100644
+--- a/app/src/main/java/com/atharok/btremote/common/injections/Modules.kt
++++ b/app/src/main/java/com/atharok/btremote/common/injections/Modules.kt
+@@ -97,7 +97,7 @@ private val androidModule: Module = module {
+             androidContext().getString(R.string.app_name),
+             "Bluetooth HID Device",
+             "Atharok",
+-            BluetoothHidDevice.SUBCLASS2_UNCATEGORIZED,
++            BluetoothHidDevice.SUBCLASS1_COMBO,
+             bluetoothHidDescriptor
+         )
+     }
+diff --git a/app/src/main/java/com/atharok/btremote/common/utils/Constants.kt b/app/src/main/java/com/atharok/btremote/common/utils/Constants.kt
+index 03fdb45..5e880d3 100644
+--- a/app/src/main/java/com/atharok/btremote/common/utils/Constants.kt
++++ b/app/src/main/java/com/atharok/btremote/common/utils/Constants.kt
+@@ -78,14 +78,17 @@ val bluetoothHidDescriptor = byteArrayOf(
+     0x75.toByte(), 0x01.toByte(),                    //   Report Size (1)
+     0x95.toByte(), 0x08.toByte(),                    //   Report Count (8)
+     0x81.toByte(), 0x02.toByte(),                    //   Input (Data,Variable,Absolute)
+-    0x75.toByte(), 0x08.toByte(),                    //    Report Size (8)
+-    0x95.toByte(), 0x01.toByte(),                    //    Report Count (1)
+-    0x15.toByte(), 0x00.toByte(),                    //    Logical Minimum (0)
+-    0x26.toByte(), 0xFF.toByte(), 0x00.toByte(),     //    Logical Maximum (255)
+-    0x05.toByte(), 0x07.toByte(),                    //    Usage Page (Keyboard Key Codes)
+-    0x19.toByte(), 0x00.toByte(),                    //    Usage Minimum (0)
+-    0x29.toByte(), 0xFF.toByte(),                    //    Usage Maximum (255)
+-    0x81.toByte(), 0x00.toByte(),                    //    Input (Data,Array,Absolute)
++    0x95.toByte(), 0x01.toByte(),                    //   Report Count (1)
++    0x75.toByte(), 0x08.toByte(),                    //   Report Size (8)
++    0x81.toByte(), 0x01.toByte(),                    //   Input (Constant,Array,Absolute)
++    0x95.toByte(), 0x06.toByte(),                    //   Report Count (6)
++    0x75.toByte(), 0x08.toByte(),                    //   Report Size (8)
++    0x15.toByte(), 0x00.toByte(),                    //   Logical Minimum (0)
++    0x25.toByte(), 0x73.toByte(),                    //   Logical Maximum (115)
++    0x05.toByte(), 0x07.toByte(),                    //   Usage Page (Keyboard Key Codes)
++    0x19.toByte(), 0x00.toByte(),                    //   Usage Minimum (0)
++    0x29.toByte(), 0x73.toByte(),                    //   Usage Maximum (115)
++    0x81.toByte(), 0x00.toByte(),                    //   Input (Data,Array,Absolute)
+     0xC0.toByte(),                                   // End Collection
+ 
+     // Mouse
+diff --git a/app/src/main/java/com/atharok/btremote/data/bluetooth/BluetoothHidCore.kt b/app/src/main/java/com/atharok/btremote/data/bluetooth/BluetoothHidCore.kt
+index 2e2ec96..64385e2 100644
+--- a/app/src/main/java/com/atharok/btremote/data/bluetooth/BluetoothHidCore.kt
++++ b/app/src/main/java/com/atharok/btremote/data/bluetooth/BluetoothHidCore.kt
+@@ -88,6 +88,9 @@ class BluetoothHidCore(
+ 
+         override fun onConnectionStateChanged(device: BluetoothDevice?, state: Int) {
+             super.onConnectionStateChanged(device, state)
++            if (state == BluetoothProfile.STATE_CONNECTED && bluetoothDevice == null && device != null) {
++                bluetoothDevice = device
++            }
+             if (checkBluetoothConnectPermission(context)) {
+                 _deviceHidConnectionState.value = DeviceHidConnectionState(state, device?.name ?: "")
+             }
+@@ -156,7 +159,12 @@ class BluetoothHidCore(
+         id: Int,
+         bytes: ByteArray
+     ): Boolean {
+-        return hidDevice.sendReport(device, id, bytes)
++        val payload = if (id == KEYBOARD_REPORT_ID && bytes.size == 2) {
++            byteArrayOf(bytes[0], 0x00, bytes[1], 0x00, 0x00, 0x00, 0x00, 0x00)
++        } else {
++            bytes
++        }
++        return hidDevice.sendReport(device, id, payload)
+     }
+ 
+     fun sendReport(id: Int, bytes: ByteArray): Boolean {
+-- 
+2.56.1.windows.1
